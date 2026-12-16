@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="es-AR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tokenización de prueba · Mercado Pago</title>
+  <style>
+    body { font: 1rem system-ui, sans-serif; margin: 2rem auto; max-width: 38rem; padding: 0 1rem; }
+    label { display: block; margin-bottom: .5rem; }
+    input, button { font: inherit; padding: .5rem; }
+    input { box-sizing: border-box; width: 100%; margin-bottom: .5rem; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Tokenización de prueba</h1>
+    <p>Usá únicamente la Public Key del entorno Prueba y una tarjeta oficial de prueba de Mercado Pago.</p>
+    <form id="setup" autocomplete="off">
+      <label for="public-key">Public Key de prueba</label>
+      <input id="public-key" type="text" required spellcheck="false" autocapitalize="off">
+      <button id="start" disabled>Inicializar formulario</button>
+    </form>
+    <p id="status" role="status"></p>
+    <div id="card-payment"></div>
+  </main>
+  <script src="https://sdk.mercadopago.com/js/v2"></script>
+  <script>
+    const setup = document.getElementById('setup');
+    const publicKeyInput = document.getElementById('public-key');
+    const start = document.getElementById('start');
+    const status = document.getElementById('status');
+    const container = document.getElementById('card-payment');
+    let controller;
+
+    setup.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const publicKey = publicKeyInput.value.trim();
+      publicKeyInput.value = '';
+      if (!publicKey) {
+        status.textContent = 'Ingresá la Public Key del entorno Prueba.';
+        return;
+      }
+
+      start.disabled = true;
+      status.textContent = 'Cargando formulario…';
+      try {
+        const mercadoPago = new MercadoPago(publicKey, { locale: 'es-AR' });
+        controller = await mercadoPago.bricks().create('cardPayment', container.id, {
+          initialization: { amount: 100 },
+          customization: { visual: { texts: { formSubmit: 'Generar token de prueba' } } },
+          callbacks: {
+            onReady: () => {
+              setup.hidden = true;
+              status.textContent = 'Completá el formulario con datos de prueba.';
+            },
+            onSubmit: async (formData) => {
+              if (typeof formData?.token !== 'string' || !formData.token.trim()) {
+                status.textContent = 'No se recibió un CardToken. Volvé a intentar.';
+                throw new Error('CardToken ausente');
+              }
+              status.textContent = 'CardToken generado correctamente. Recargá la página para repetir la prueba.';
+              container.hidden = true;
+            },
+            onError: () => {
+              status.textContent = 'El formulario encontró un error. Revisá los datos de prueba o recargá la página.';
+            },
+          },
+        });
+      } catch {
+        setup.hidden = false;
+        start.disabled = false;
+        status.textContent = 'No se pudo inicializar el formulario. Verificá la conexión y la Public Key de prueba.';
+      }
+    });
+
+    window.addEventListener('pagehide', () => controller?.unmount());
+    window.addEventListener('pageshow', (event) => {
+      if (event.persisted) window.location.reload();
+    });
+
+    if (typeof MercadoPago === 'function') {
+      start.disabled = false;
+    } else {
+      status.textContent = 'No se pudo cargar MercadoPago.js. Verificá la conexión y recargá la página.';
+    }
+  </script>
+</body>
+</html>
