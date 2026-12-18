@@ -3,17 +3,18 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Tokenización de prueba · Mercado Pago</title>
+  <title>Pago de prueba · Mercado Pago</title>
   <style>
     body { font: 1rem system-ui, sans-serif; margin: 2rem auto; max-width: 38rem; padding: 0 1rem; }
     label { display: block; margin-bottom: .5rem; }
     input, button { font: inherit; padding: .5rem; }
     input { box-sizing: border-box; width: 100%; margin-bottom: .5rem; }
+    #repeat { margin-top: 1rem; }
   </style>
 </head>
 <body>
   <main>
-    <h1>Tokenización de prueba</h1>
+    <h1>Pago de prueba</h1>
     <p>Usá únicamente la Public Key del entorno Prueba y una tarjeta oficial de prueba de Mercado Pago.</p>
     <form id="setup" autocomplete="off">
       <label for="public-key">Public Key de prueba</label>
@@ -22,6 +23,7 @@
     </form>
     <p id="status" role="status"></p>
     <div id="card-payment"></div>
+    <button id="repeat" type="button" hidden>Repetir exactamente esta solicitud</button>
   </main>
   <script src="https://sdk.mercadopago.com/js/v2"></script>
   <script>
@@ -30,7 +32,48 @@
     const start = document.getElementById('start');
     const status = document.getElementById('status');
     const container = document.getElementById('card-payment');
+    const repeat = document.getElementById('repeat');
     let controller;
+    let frozenRequest;
+
+    function describeResult(result) {
+      const orderId = result?.order?.id ? ` Orden: ${result.order.id}.` : '';
+      const paymentId = result?.payment?.id ? ` Pago: ${result.payment.id}.` : '';
+      const states = ` Orden: ${result?.orderCreation ?? 'UNKNOWN'}; pago: ${result?.paymentApproval ?? 'UNKNOWN'}.`;
+      if (result?.paymentApproval === 'APPROVED') {
+        return `Pago de prueba aprobado.${orderId}${paymentId}${states}`;
+      }
+      if (result?.orderCreation === 'UNKNOWN') {
+        return `Resultado desconocido: no debe interpretarse como rechazo.${orderId}${paymentId}${states}`;
+      }
+      return `La orden fue respondida, pero el pago no está confirmado como aprobado.${orderId}${paymentId}${states}`;
+    }
+
+    async function sendFrozenRequest() {
+      if (!frozenRequest) return;
+      repeat.disabled = true;
+      status.textContent = 'Enviando solicitud de prueba…';
+      try {
+        const response = await fetch('/api/mercado-pago/orders', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Idempotency-Key': frozenRequest.idempotencyKey,
+          },
+          body: frozenRequest.body,
+        });
+        const result = await response.json();
+        status.textContent = describeResult(result);
+      } catch {
+        status.textContent = 'Resultado desconocido: se perdió la respuesta. Repetí la misma solicitud; no generes otra clave.';
+      } finally {
+        container.hidden = true;
+        repeat.hidden = false;
+        repeat.disabled = false;
+      }
+    }
+
+    repeat.addEventListener('click', sendFrozenRequest);
 
     setup.addEventListener('submit', async (event) => {
       event.preventDefault();
@@ -47,22 +90,36 @@
         const mercadoPago = new MercadoPago(publicKey, { locale: 'es-AR' });
         controller = await mercadoPago.bricks().create('cardPayment', container.id, {
           initialization: { amount: 100 },
-          customization: { visual: { texts: { formSubmit: 'Generar token de prueba' } } },
+          customization: { visual: { texts: { formSubmit: 'Crear pago de prueba' } } },
           callbacks: {
             onReady: () => {
               setup.hidden = true;
-              status.textContent = 'Completá el formulario con datos de prueba.';
+              status.textContent = 'Completá el formulario exclusivamente con datos de prueba.';
             },
-            onSubmit: async (formData) => {
+            onSubmit: async (formData, additionalData) => {
               if (typeof formData?.token !== 'string' || !formData.token.trim()) {
                 status.textContent = 'No se recibió un CardToken. Volvé a intentar.';
                 throw new Error('CardToken ausente');
               }
-              status.textContent = 'CardToken generado correctamente. Recargá la página para repetir la prueba.';
-              container.hidden = true;
+              const payload = {
+                amount: formData.transaction_amount,
+                paymentMethodId: formData.payment_method_id,
+                paymentTypeId: additionalData.paymentTypeId,
+                token: formData.token,
+                installments: formData.installments,
+                payer: {
+                  email: formData.payer.email,
+                  identification: formData.payer.identification,
+                },
+              };
+              frozenRequest = {
+                idempotencyKey: crypto.randomUUID(),
+                body: JSON.stringify(payload),
+              };
+              await sendFrozenRequest();
             },
             onError: () => {
-              status.textContent = 'El formulario encontró un error. Revisá los datos de prueba o recargá la página.';
+              status.textContent = 'El formulario encontró un error. Revisá únicamente los datos de prueba.';
             },
           },
         });

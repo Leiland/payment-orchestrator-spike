@@ -1,5 +1,6 @@
 package com.leila.payments.payment_orchestrator_spike.mercadopago;
 
+import tools.jackson.databind.ObjectMapper;
 import java.util.Map;
 
 import org.junit.jupiter.api.Test;
@@ -54,6 +55,7 @@ class MercadoPagoConnectivityConfigurationTests {
 		return new ApplicationContextRunner()
 				.withUserConfiguration(MercadoPagoConnectivityConfiguration.class)
 				.withBean(RestClient.Builder.class, RestClient::builder)
+				.withBean(ObjectMapper.class, ObjectMapper::new)
 				.withInitializer(application -> {
 					StandardEnvironment environment = new StandardEnvironment() {
 						@Override
