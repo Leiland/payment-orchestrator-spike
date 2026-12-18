@@ -39,6 +39,10 @@
     function describeResult(result) {
       const orderId = result?.order?.id ? ` Orden: ${result.order.id}.` : '';
       const paymentId = result?.payment?.id ? ` Pago: ${result.payment.id}.` : '';
+      if (result?.paymentApproval === 'FAILED') {
+        const reference = result.externalReference ? ` Referencia: ${result.externalReference}.` : '';
+        return `Se creó la orden, pero falló el procesamiento del pago.${orderId}${paymentId}${reference}`;
+      }
       const states = ` Orden: ${result?.orderCreation ?? 'UNKNOWN'}; pago: ${result?.paymentApproval ?? 'UNKNOWN'}.`;
       if (result?.paymentApproval === 'APPROVED') {
         return `Pago de prueba aprobado.${orderId}${paymentId}${states}`;

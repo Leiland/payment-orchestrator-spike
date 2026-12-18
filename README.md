@@ -44,6 +44,8 @@ $env:MERCADO_PAGO_ACCESS_TOKEN = '<TEST_ACCESS_TOKEN>'
 
 The `mercado-pago-orders` profile binds the server to `127.0.0.1`. The page is available at `http://127.0.0.1:8080/card-token.html`. The separate `mercado-pago-connectivity-check` profile starts no web server and preserves the earlier connectivity check.
 
+Spring Boot configuration is maintained in `application.yml` and profile-specific `application-*.yml` files.
+
 The browser creates a UUID v4 and keeps the serialized body in memory. The backend uses that UUID as `X-Idempotency-Key` and derives `external_reference` as `spike_<UUID>`. After any response or connection loss, **Repeat this exact request** sends the same body and key again. Reloading the page clears both along with the CardToken.
 
 ### Interpreting results
@@ -56,11 +58,26 @@ The browser creates a UUID v4 and keeps the serialized body in memory. The backe
 
 There are no automatic retries, storage, webhooks, fallback providers, or follow-up queries.
 
+### Manual Mercado Pago test results
+
+The following results were observed with test cards and credentials:
+
+| Scenario | HTTP result | Order creation | Payment approval | Findings |
+| --- | --- | --- | --- | --- |
+| APRO | 201 | `CREATED` | `APPROVED` | The order and payment were reported as approved. |
+| Idempotent repeat | Same order response | `CREATED` | `APPROVED` | The repeated request returned the same order and payment identifiers. Independent reconciliation is still pending. |
+| OTHE | 402 | `CREATED` | `FAILED` | Error code `failed`; no order or payment IDs were available in the interpreted response. |
+| CONT | 201 | `CREATED` | `NOT_CONFIRMED` | Both order and payment were in `processing`; approval was not confirmed. |
+
+Technical integration logs use sanitized fields and distinguish operation start, provider response, and errors. Spring Boot configuration is in YAML files, including the compact console logging pattern.
+
+These results do not establish safe fallback conditions. In particular, an HTTP 402 with a failed payment may still mean an order was created, and a `processing` or unknown result does not establish that the payment will not complete. The idempotent repeat returning the same identifiers is useful evidence, but it is not independent reconciliation. A future fallback must first define how to verify the original operation's final state and prevent duplicate charges; this spike does not implement that verification or automatic fallback.
+
 ### Automated tests
 
 Last recorded run: 2026-12-18.
 
-- 25 tests passed, 0 failures, 0 errors, and 0 skipped.
+- 42 tests passed, 0 failures, 0 errors, and 0 skipped.
 - HTTP integrations used `MockRestServiceServer` or local servers; Mercado Pago was not contacted and no payment was made.
 - `mvnw.cmd test` could not start Maven because of an existing PowerShell launcher error (`Target[0]` is null). The Maven Wrapper was not changed.
 - Verification was run with Maven 3.10.2 from the distribution already downloaded by the Wrapper, using the existing local repository.

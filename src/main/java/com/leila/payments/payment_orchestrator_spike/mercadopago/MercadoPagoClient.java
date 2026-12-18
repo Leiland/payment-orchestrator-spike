@@ -5,10 +5,16 @@ import tools.jackson.databind.ObjectMapper;
 import tools.jackson.core.JacksonException;
 import java.net.SocketTimeoutException;
 import java.net.http.HttpTimeoutException;
+import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.slf4j.spi.LoggingEventBuilder;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
@@ -19,6 +25,19 @@ import org.springframework.web.client.RestClientException;
 
 final class MercadoPagoClient {
 
+	private static final Logger log = LoggerFactory.getLogger(MercadoPagoClient.class);
+	private static final String PAYMENT_METHODS_PATH = "/v1/payment_methods";
+	private static final String ORDERS_PATH = "/v1/orders";
+	private static final Set<String> LOGGABLE_STATUSES = Set.of("created", "processed", "processing",
+			"approved", "pending", "in_process", "action_required", "authorized", "failed", "rejected",
+			"cancelled", "canceled", "expired", "refunded", "charged_back");
+	private static final Set<String> LOGGABLE_ERROR_CODES = Set.of("failed", "status_detail",
+			"json_syntax_error", "required_properties", "unsupported_properties", "property_type", "property_value",
+			"invalid_order_type", "invalid_total_amount", "order_builder_without_transactions",
+			"invalid_idempotency_key_length", "empty_required_header", "invalid_credentials", "forbidden",
+			"idempotency_key_already_used", "resource_locked", "too_many_requests", "usage_quota_exceeded",
+			"idempotency_validation_failed", "internal_error", "internal_server_error",
+			"invalid_provider_response", "empty_provider_response");
 	private static final ParameterizedTypeReference<List<PaymentMethod>> PAYMENT_METHODS =
 			new ParameterizedTypeReference<>() {};
 
@@ -37,37 +56,49 @@ final class MercadoPagoClient {
 	}
 
 	List<PaymentMethod> getPaymentMethods() {
+		long startedAt = System.nanoTime();
+		log.info("[MP][START] method=GET endpoint={}", PAYMENT_METHODS_PATH);
 		List<PaymentMethod> methods;
 		try {
 			methods = restClient.get()
-					.uri("/v1/payment_methods")
+					.uri(PAYMENT_METHODS_PATH)
 					.headers(headers -> headers.setBearerAuth(properties.accessToken()))
 					.accept(MediaType.APPLICATION_JSON)
 					.retrieve()
 					.onStatus(status -> status.value() != 200, (request, response) -> {
 						int status = response.getStatusCode().value();
+						atHttpLevel(status).log("[MP][RESPONSE] method=GET endpoint={} httpStatus={} elapsedMs={}",
+								PAYMENT_METHODS_PATH, status, elapsedMs(startedAt));
 						String detail = status == 401 ? "credential rejected" : "unexpected response";
 						throw new IllegalStateException("Mercado Pago returned HTTP " + status + " (" + detail + ").");
 					})
 					.body(PAYMENT_METHODS);
 		}
 		catch (RestClientException ex) {
+			logFailure("GET", PAYMENT_METHODS_PATH, null, startedAt, ex);
 			throw new IllegalStateException(safeFailureMessage(ex));
 		}
 		if (methods == null) {
+			log.error("[MP][ERROR] method=GET endpoint={} httpStatus=200 elapsedMs={} errorCode={}",
+					PAYMENT_METHODS_PATH, elapsedMs(startedAt), "empty_provider_response");
 			throw new IllegalStateException("Mercado Pago returned a response without a payment methods list.");
 		}
+		log.info("[MP][RESPONSE] method=GET endpoint={} httpStatus=200 elapsedMs={}",
+				PAYMENT_METHODS_PATH, elapsedMs(startedAt));
 		return methods;
 	}
 
 	OrderClientResult createOrder(UUID idempotencyKey, CardOrderInput input) {
+		long startedAt = System.nanoTime();
 		String externalReference = "spike_" + idempotencyKey;
 		String amount = input.amount().setScale(2).toPlainString();
+		log.info("[MP][START] method=POST endpoint={} externalReference={} amount={}",
+				ORDERS_PATH, externalReference, amount);
 		MercadoPagoOrderRequest request = MercadoPagoOrderRequest.from(input, externalReference, amount);
 
 		try {
 			return restClient.post()
-					.uri("/v1/orders")
+					.uri(ORDERS_PATH)
 					.headers(headers -> {
 						headers.setBearerAuth(properties.accessToken());
 						headers.set("X-Idempotency-Key", idempotencyKey.toString());
@@ -75,20 +106,80 @@ final class MercadoPagoClient {
 					.contentType(MediaType.APPLICATION_JSON)
 					.accept(MediaType.APPLICATION_JSON)
 					.body(request)
-					.exchange((httpRequest, response) -> parseOrderResponse(
-							response.getStatusCode(), response.getBody(), idempotencyKey, externalReference));
+					.exchange((httpRequest, response) -> {
+						HttpStatusCode status = response.getStatusCode();
+						OrderClientResult result = parseOrderResponse(
+								status, response.getBody(), idempotencyKey, externalReference);
+						logOrderResponse(status.value(), startedAt, result, input);
+						return result;
+					});
 		}
 		catch (ResourceAccessException ex) {
 			boolean timeout = isTimeout(ex);
+			logFailure("POST", ORDERS_PATH, externalReference, startedAt, ex);
 			return new OrderClientResult(timeout ? HttpStatus.GATEWAY_TIMEOUT : HttpStatus.BAD_GATEWAY,
 					OrderAttemptResult.unknown(idempotencyKey, externalReference,
 							List.of(timeout ? "timeout" : "response_unavailable")));
 		}
 		catch (RestClientException ex) {
+			logFailure("POST", ORDERS_PATH, externalReference, startedAt, ex);
 			return new OrderClientResult(HttpStatus.BAD_GATEWAY,
 					OrderAttemptResult.unknown(idempotencyKey, externalReference,
 							List.of("invalid_provider_response")));
 		}
+	}
+
+	private void logOrderResponse(int status, long startedAt, OrderClientResult result, CardOrderInput input) {
+		OrderAttemptResult attempt = result.body();
+		// Provider fields can contain arbitrary text. Log only known codes and recognizable order/payment IDs.
+		List<String> codes = attempt.errorCodes().stream().filter(LOGGABLE_ERROR_CODES::contains).toList();
+		List<String> sensitive = Arrays.asList(properties.accessToken(), input.token(), input.payer().email(),
+				input.payer().identification().number());
+		int severityStatus = result.httpStatus().is5xxServerError() ? result.httpStatus().value() : status;
+		atHttpLevel(severityStatus).log("[MP][RESPONSE] method=POST endpoint={} externalReference={} "
+						+ "httpStatus={} elapsedMs={} orderCreation={} paymentApproval={} orderId={} orderStatus={} "
+						+ "paymentId={} paymentStatus={} errorCodes={}",
+				ORDERS_PATH, attempt.externalReference(), status, elapsedMs(startedAt), attempt.orderCreation(),
+				attempt.paymentApproval(), loggableId(attempt.order().id(), "ORD", sensitive),
+				loggableStatus(attempt.order().status(), sensitive),
+				loggableId(attempt.payment().id(), "PAY", sensitive),
+				loggableStatus(attempt.payment().status(), sensitive),
+				codes.stream().filter(code -> excludesSensitiveText(code, sensitive)).toList());
+	}
+
+	private static String loggableId(String value, String prefix, List<String> sensitive) {
+		return value != null && value.matches(prefix + "[A-Z0-9_]{1,64}")
+				&& excludesSensitiveText(value, sensitive) ? value : null;
+	}
+
+	private static String loggableStatus(String value, List<String> sensitive) {
+		return value != null && LOGGABLE_STATUSES.contains(value)
+				&& excludesSensitiveText(value, sensitive) ? value : null;
+	}
+
+	private static boolean excludesSensitiveText(String value, List<String> sensitive) {
+		return sensitive.stream().noneMatch(secret -> secret != null && !secret.isBlank() && value.contains(secret));
+	}
+
+	private static LoggingEventBuilder atHttpLevel(int status) {
+		if (status >= 500) {
+			return log.atError();
+		}
+		return status >= 300 ? log.atWarn() : log.atInfo();
+	}
+
+	private static void logFailure(String method, String endpoint, String reference, long startedAt,
+			RestClientException failure) {
+		boolean timeout = isTimeout(failure);
+		String code = timeout ? "timeout"
+				: failure instanceof ResourceAccessException ? "response_unavailable" : "invalid_provider_response";
+		(timeout ? log.atWarn() : log.atError()).log(
+				"[MP][ERROR] method={} endpoint={} externalReference={} elapsedMs={} errorCode={}",
+				method, endpoint, reference, elapsedMs(startedAt), code);
+	}
+
+	private static long elapsedMs(long startedAt) {
+		return Duration.ofNanos(System.nanoTime() - startedAt).toMillis();
 	}
 
 	private OrderClientResult parseOrderResponse(HttpStatusCode status, java.io.InputStream body,
@@ -100,8 +191,11 @@ final class MercadoPagoClient {
 		catch (JacksonException ex) {
 			return unknownProviderResponse(idempotencyKey, externalReference, "invalid_provider_response");
 		}
-		if (root == null || root.isNull()) {
+		if (root == null || root.isNull() || root.isMissingNode()) {
 			return unknownProviderResponse(idempotencyKey, externalReference, "empty_provider_response");
+		}
+		if (!root.isObject()) {
+			return unknownProviderResponse(idempotencyKey, externalReference, "invalid_provider_response");
 		}
 
 		String orderId = safeText(root.path("id"));
@@ -112,16 +206,30 @@ final class MercadoPagoClient {
 		String paymentStatus = safeText(paymentNode.path("status"));
 		String paymentStatusDetail = safeText(paymentNode.path("status_detail"));
 
-		CreationOutcome creation = orderId != null ? CreationOutcome.CREATED
-				: status.value() == 409 || status.value() == 423 || status.is5xxServerError()
-						? CreationOutcome.UNKNOWN : CreationOutcome.NOT_CREATED;
-		PaymentApproval approval = "processed".equals(paymentStatus) && "accredited".equals(paymentStatusDetail)
+		List<String> errorCodes = safeErrorCodes(root);
+		boolean processingFailed = status.value() == 402 && errorCodes.contains("failed");
+		CreationOutcome creation = CreationOutcome.UNKNOWN;
+		if (processingFailed || (orderId != null && (status.is2xxSuccessful() || status.value() == 402))) {
+			creation = CreationOutcome.CREATED;
+		}
+		else if (!root.hasNonNull("id") && status.value() == 400 && !errorCodes.isEmpty()
+				&& errorCodes.stream().allMatch(code -> switch (code) {
+					case "json_syntax_error", "required_properties", "unsupported_properties",
+							"property_type", "property_value", "invalid_order_type", "invalid_total_amount",
+							"order_builder_without_transactions" -> true;
+					default -> false;
+				})) {
+			// This rejection applies to the current request only. An earlier request may have succeeded.
+			creation = CreationOutcome.NOT_CREATED;
+		}
+		PaymentApproval approval = processingFailed ? PaymentApproval.FAILED
+				: "processed".equals(paymentStatus) && "accredited".equals(paymentStatusDetail)
 				? PaymentApproval.APPROVED
 				: paymentStatus != null || paymentStatusDetail != null
 						? PaymentApproval.NOT_CONFIRMED : PaymentApproval.UNKNOWN;
 		OrderAttemptResult result = new OrderAttemptResult(idempotencyKey, externalReference, creation, approval,
 				new OrderSummary(orderId, orderStatus, orderStatusDetail),
-				new PaymentSummary(paymentId, paymentStatus, paymentStatusDetail), safeErrorCodes(root));
+				new PaymentSummary(paymentId, paymentStatus, paymentStatusDetail), errorCodes);
 		return new OrderClientResult(status, result);
 	}
 
@@ -204,7 +312,7 @@ record OrderClientResult(HttpStatusCode httpStatus, OrderAttemptResult body) { }
 
 enum CreationOutcome { CREATED, NOT_CREATED, UNKNOWN }
 
-enum PaymentApproval { APPROVED, NOT_CONFIRMED, UNKNOWN }
+enum PaymentApproval { APPROVED, FAILED, NOT_CONFIRMED, UNKNOWN }
 
 record OrderSummary(String id, String status, String statusDetail) { }
 

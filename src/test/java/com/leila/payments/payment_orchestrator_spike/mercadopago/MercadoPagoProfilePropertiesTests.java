@@ -1,8 +1,7 @@
 package com.leila.payments.payment_orchestrator_spike.mercadopago;
 
-import java.io.IOException;
-import java.io.InputStream;
-import java.util.Properties;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.boot.env.YamlPropertySourceLoader;
 
 import org.junit.jupiter.api.Test;
 
@@ -11,21 +10,23 @@ import static org.assertj.core.api.Assertions.assertThat;
 class MercadoPagoProfilePropertiesTests {
 
 	@Test
-	void keepsConnectivityHeadlessAndOrdersBoundToLoopback() throws IOException {
-		assertThat(properties("application-mercado-pago-connectivity-check.properties"))
-				.containsEntry("spring.main.web-application-type", "none")
-				.doesNotContainKey("server.address");
-		assertThat(properties("application-mercado-pago-orders.properties"))
-				.containsEntry("server.address", "127.0.0.1")
-				.doesNotContainKey("spring.main.web-application-type");
+	void keepsYamlConfigurationAndProfileSettings() throws Exception {
+		assertThat(property("application.yml", "spring.application.name")).isEqualTo("payment-orchestrator-spike");
+		assertThat(property("application.yml", "logging.pattern.console"))
+				.isEqualTo("%d{HH:mm:ss.SSS} %-5level %logger{0} - %msg%n");
+		assertThat(property("application-mercado-pago-connectivity-check.yml", "spring.main.web-application-type"))
+				.isEqualTo("none");
+		assertThat(property("application-mercado-pago-connectivity-check.yml", "server.address")).isNull();
+		assertThat(property("application-mercado-pago-orders.yml", "server.address")).isEqualTo("127.0.0.1");
+		assertThat(property("application-mercado-pago-orders.yml", "spring.main.web-application-type")).isNull();
 	}
 
-	private Properties properties(String resource) throws IOException {
-		Properties properties = new Properties();
-		try (InputStream input = getClass().getClassLoader().getResourceAsStream(resource)) {
-			assertThat(input).as(resource).isNotNull();
-			properties.load(input);
-		}
-		return properties;
+	private String property(String resource, String key) throws Exception {
+		ClassPathResource yaml = new ClassPathResource(resource);
+		return new YamlPropertySourceLoader().load(resource, yaml).stream()
+				.map(source -> source.getProperty(key))
+				.filter(java.util.Objects::nonNull)
+				.map(Object::toString)
+				.findFirst().orElse(null);
 	}
 }

@@ -2,12 +2,19 @@ package com.leila.payments.payment_orchestrator_spike.mercadopago;
 
 import tools.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
+import java.net.ConnectException;
 import java.net.SocketTimeoutException;
 import java.util.UUID;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
@@ -24,6 +31,7 @@ import static org.springframework.test.web.client.match.MockRestRequestMatchers.
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withException;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
 
+@ExtendWith(OutputCaptureExtension.class)
 class MercadoPagoOrdersClientTests {
 
 	private static final UUID KEY = UUID.fromString("0d5020ed-1af6-469c-ae06-c3bec19954bb");
@@ -79,7 +87,7 @@ class MercadoPagoOrdersClientTests {
 
 		assertThat(result.httpStatus()).isEqualTo(HttpStatus.PAYMENT_REQUIRED);
 		assertThat(result.body().orderCreation()).isEqualTo(CreationOutcome.CREATED);
-		assertThat(result.body().paymentApproval()).isEqualTo(PaymentApproval.NOT_CONFIRMED);
+		assertThat(result.body().paymentApproval()).isEqualTo(PaymentApproval.FAILED);
 		assertThat(result.body().order().id()).isEqualTo("ORD_TEST");
 		assertThat(result.body().payment().id()).isEqualTo("PAY_TEST");
 		assertThat(result.body().errorCodes()).containsExactly("failed");
@@ -87,7 +95,7 @@ class MercadoPagoOrdersClientTests {
 	}
 
 	@Test
-	void reportsLostResponseAsUnknownRatherThanRejected() {
+	void reportsLostResponseAsUnknownRatherThanRejected(CapturedOutput output) {
 		expectOrder(expectedBody()).andRespond(withException(new SocketTimeoutException(TOKEN)));
 
 		OrderClientResult result = client.createOrder(KEY, input());
@@ -97,6 +105,40 @@ class MercadoPagoOrdersClientTests {
 		assertThat(result.body().paymentApproval()).isEqualTo(PaymentApproval.UNKNOWN);
 		assertThat(result.body().errorCodes()).containsExactly("timeout");
 		assertThat(result.body().toString()).doesNotContain(TOKEN);
+		assertThat(output.getAll()).contains("WARN", "[MP][START]", "[MP][ERROR]", "errorCode=timeout", "elapsedMs=")
+				.doesNotContain(TOKEN, "SocketTimeoutException", "httpStatus=504");
+	}
+
+	@Test
+	void logsCommunicationFailureWithoutTheException(CapturedOutput output) {
+		expectOrder(expectedBody()).andRespond(withException(new ConnectException(EMAIL + " " + TOKEN)));
+
+		client.createOrder(KEY, input());
+
+		assertThat(output.getAll()).contains("ERROR", "[MP][START]", "[MP][ERROR]",
+				"errorCode=response_unavailable", "endpoint=/v1/orders")
+				.doesNotContain(EMAIL, TOKEN, "ConnectException", "httpStatus=502", "fake-test-token");
+	}
+
+	@Test
+	void logsOnlySelectedResponseFields(CapturedOutput output) {
+		expectOrder(expectedBody()).andRespond(withStatus(HttpStatus.PAYMENT_REQUIRED)
+				.contentType(MediaType.APPLICATION_JSON)
+				.body("""
+						{"id":"ORD_TEST","status":"processed","status_detail":"%s","code":"fake-test-token",
+						 "errors":[{"code":"failed","message":"%s"},{"code":"%s"},{"code":"%s"}],
+						 "transactions":{"payments":[{"id":"PAY_TEST","status":"failed",
+						 "payment_method":{"token":"%s"}}]}}
+						""".formatted(IDENTIFICATION, EMAIL, TOKEN, IDENTIFICATION, TOKEN)));
+
+		client.createOrder(KEY, input());
+
+		assertThat(output.getAll()).contains("INFO", "WARN", "[MP][START]", "[MP][RESPONSE]",
+				"method=POST", "endpoint=/v1/orders",
+						"externalReference=spike_" + KEY, "amount=100.00", "httpStatus=402", "elapsedMs=",
+						"orderId=ORD_TEST", "orderStatus=processed", "paymentId=PAY_TEST",
+						"paymentStatus=failed", "errorCodes=[failed]")
+				.doesNotContain("fake-test-token", TOKEN, EMAIL, IDENTIFICATION, "Authorization", "payment_method");
 	}
 
 	@Test
@@ -117,6 +159,58 @@ class MercadoPagoOrdersClientTests {
 		assertThat(input().toString()).doesNotContain(TOKEN, EMAIL, IDENTIFICATION).contains("<redactado>");
 		assertThat(input().payer().toString()).doesNotContain(EMAIL, IDENTIFICATION).contains("<redactado>");
 		assertThat(input().payer().identification().toString()).doesNotContain(IDENTIFICATION).contains("<redactado>");
+	}
+
+	@ParameterizedTest
+	@CsvSource(delimiter = '|', value = {
+			"201 | {} | UNKNOWN",
+			"201 | {\"id\":42,\"transactions\":{\"payments\":{}}} | UNKNOWN",
+			"402 | {} | UNKNOWN",
+			"402 | {\"code\":\"unexpected_error\"} | UNKNOWN",
+			"500 | {\"code\":\"failed\"} | UNKNOWN",
+			"400 | {\"errors\":[{\"code\":\"required_properties\"}]} | NOT_CREATED",
+			"400 | {\"code\":\"unrecognized_error\"} | UNKNOWN",
+			"423 | {\"code\":\"resource_locked\"} | UNKNOWN",
+			"429 | {\"code\":\"too_many_requests\"} | UNKNOWN",
+			"500 | {\"code\":\"internal_error\"} | UNKNOWN"
+	})
+	void classifiesCreationWithoutAnOrderId(int status, String body, CreationOutcome expected) {
+		expectOrder(expectedBody()).andRespond(withStatus(HttpStatus.valueOf(status))
+				.contentType(MediaType.APPLICATION_JSON).body(body));
+
+		OrderClientResult result = client.createOrder(KEY, input());
+		assertThat(result.httpStatus().value()).isEqualTo(status);
+		assertThat(result.body().orderCreation()).isEqualTo(expected);
+		assertThat(result.body().order().id()).isNull();
+		assertThat(result.body().paymentApproval()).isEqualTo(PaymentApproval.UNKNOWN);
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"{\"errors\":[{\"code\":\"failed\"}]}", "{\"code\":\"failed\"}"})
+	void recognizesFailedProcessingWithoutIdentifiers(String body) {
+		expectOrder(expectedBody()).andRespond(withStatus(HttpStatus.PAYMENT_REQUIRED)
+				.contentType(MediaType.APPLICATION_JSON).body(body));
+
+		OrderClientResult result = client.createOrder(KEY, input());
+		assertThat(result.httpStatus()).isEqualTo(HttpStatus.PAYMENT_REQUIRED);
+		assertThat(result.body().orderCreation()).isEqualTo(CreationOutcome.CREATED);
+		assertThat(result.body().paymentApproval()).isEqualTo(PaymentApproval.FAILED);
+		assertThat(result.body().order().id()).isNull();
+		assertThat(result.body().payment().id()).isNull();
+		assertThat(result.body().externalReference()).isEqualTo("spike_" + KEY);
+		assertThat(result.body().errorCodes()).containsExactly("failed");
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"[{\"id\":\"ORD_TEST\"}]", "\"ORD_TEST\"", "42"})
+	void treatsNonObjectResponsesAsUnknown(String body) {
+		expectOrder(expectedBody()).andRespond(withStatus(HttpStatus.CREATED)
+				.contentType(MediaType.APPLICATION_JSON).body(body));
+
+		OrderClientResult result = client.createOrder(KEY, input());
+		assertThat(result.httpStatus()).isEqualTo(HttpStatus.BAD_GATEWAY);
+		assertThat(result.body().orderCreation()).isEqualTo(CreationOutcome.UNKNOWN);
+		assertThat(result.body().errorCodes()).containsExactly("invalid_provider_response");
 	}
 
 	private ResponseActions expectOrder(String body) {

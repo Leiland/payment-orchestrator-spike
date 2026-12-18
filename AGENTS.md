@@ -20,6 +20,7 @@ The project also has a learning goal: strengthen Java, Spring Boot, and AI-assis
 - Prefer simple, readable, maintainable code.
 - Avoid overengineering and premature abstractions.
 - Use modern, stable Java and Spring features.
+- Use YAML (`application*.yml`) for Spring Boot configuration.
 - Justify adding dependencies.
 - Consult current official documentation.
 - Do not modify code outside the task scope.
