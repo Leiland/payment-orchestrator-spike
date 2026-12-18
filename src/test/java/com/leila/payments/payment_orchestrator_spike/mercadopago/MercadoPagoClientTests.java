@@ -91,7 +91,7 @@ class MercadoPagoClientTests {
 
 		assertThatThrownBy(client::getPaymentMethods)
 				.isInstanceOf(IllegalStateException.class)
-				.hasMessageContaining("conexión con Mercado Pago")
+				.hasMessageContaining("connection to Mercado Pago")
 				.hasMessageNotContaining(TOKEN)
 				.hasNoCause();
 	}
@@ -102,7 +102,7 @@ class MercadoPagoClientTests {
 
 		assertThatThrownBy(client::getPaymentMethods)
 				.isInstanceOf(IllegalStateException.class)
-				.hasMessageContaining("No se pudo leer la respuesta")
+				.hasMessageContaining("Could not read Mercado Pago's response")
 				.hasMessageNotContaining(TOKEN)
 				.hasNoCause();
 	}
@@ -113,7 +113,7 @@ class MercadoPagoClientTests {
 
 		assertThatThrownBy(client::getPaymentMethods)
 				.isInstanceOf(IllegalStateException.class)
-				.hasMessageContaining("sin lista de medios de pago");
+				.hasMessageContaining("without a payment methods list");
 	}
 
 	private ResponseActions expectRequest() {

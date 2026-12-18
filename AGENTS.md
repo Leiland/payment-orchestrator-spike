@@ -1,53 +1,56 @@
 # Payment Orchestrator — Technical Spike
 
-## Contexto
+## Context
 
-Spike técnica para evaluar la viabilidad de un orquestador de pagos con fallback entre proveedores, inicialmente Mercado Pago y Payway.
+A technical spike to evaluate the feasibility of a payment orchestrator with provider fallback, initially Mercado Pago and Payway.
 
-El proyecto también tiene un objetivo de aprendizaje: reforzar conocimientos de Java, Spring Boot y desarrollo asistido por inteligencia artificial.
+The project also has a learning goal: strengthen Java, Spring Boot, and AI-assisted development skills.
 
-## Stack tecnológico
+## Technology stack
 
 - Java 25.
 - Spring Boot 4.2.0.
 - Maven Wrapper.
-- Spring RestClient para integraciones HTTP.
-- Testing con las herramientas gestionadas por Spring Boot.
-- Visual Studio Code y Git.
+- Spring RestClient for HTTP integrations.
+- Testing with Spring Boot-managed tools.
+- Visual Studio Code and Git.
 
-## Principios de desarrollo
+## Development principles
 
-- Priorizar código simple, legible y mantenible.
-- Evitar sobreingeniería y abstracciones prematuras.
-- Utilizar funcionalidades modernas y estables de Java y Spring.
-- Justificar la incorporación de nuevas dependencias.
-- Consultar documentación oficial actualizada.
-- No modificar código ajeno al alcance de la tarea.
-- No incorporar infraestructura ni arquitectura propias del MVP durante la Spike sin aprobación.
+- Prefer simple, readable, maintainable code.
+- Avoid overengineering and premature abstractions.
+- Use modern, stable Java and Spring features.
+- Justify adding dependencies.
+- Consult current official documentation.
+- Do not modify code outside the task scope.
+- Do not add MVP infrastructure or architecture to the spike without approval.
+- Write code, code comments, logs, and technical documentation in English.
+- Keep user-facing interface messages in Spanish.
+- Keep conversations and explanations with the user in Spanish.
 
-## Seguridad
+## Security
 
-- Nunca almacenar credenciales en el código ni en el repositorio.
-- Utilizar variables de entorno para secretos.
-- No registrar tokens, credenciales ni datos sensibles.
-- Utilizar exclusivamente ambientes y credenciales de prueba.
-- No realizar cobros reales.
-- Configurar timeouts en las integraciones externas.
+- Never store credentials in code or in the repository.
+- Use environment variables for secrets.
+- Never log tokens, credentials, or sensitive data.
+- Use test environments and test credentials exclusively.
+- Do not make real charges.
+- Configure timeouts for external integrations.
 
 ## Testing
 
-- Incorporar pruebas automatizadas para las funcionalidades implementadas.
-- Contemplar escenarios exitosos, errores y casos límite.
-- Las pruebas automatizadas deben ser independientes de servicios externos y credenciales.
-- Utilizar Maven Wrapper para compilar y ejecutar las pruebas.
-- Informar los resultados reales de las pruebas ejecutadas.
+- Add automated tests for implemented functionality.
+- Cover successful scenarios, errors, and edge cases.
+- Automated tests must be independent of external services and credentials.
+- Use the Maven Wrapper to compile and run tests.
+- Report actual test results.
 
-## Forma de trabajo
+## Ways of working
 
-- Presentar un plan antes de implementar cambios significativos.
-- Esperar aprobación cuando se solicite únicamente planificación.
-- Explicar las decisiones técnicas relevantes y sus alternativas.
-- Trabajar en incrementos pequeños y verificables.
-- Explicar los conceptos de Java, Spring y patrones de diseño utilizados cuando sean relevantes.
-- Documentar los resultados y las limitaciones de la Spike.
-- Mantener la comunicación en español.
+- Present a plan before significant implementation changes.
+- Wait for approval when asked only to plan.
+- Explain relevant technical decisions and alternatives.
+- Work in small, verifiable increments.
+- Explain Java, Spring, and design pattern concepts when relevant.
+- Document spike results and limitations.
+- Use English for code and technical documentation. Communicate with the user in Spanish.

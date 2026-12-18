@@ -47,7 +47,7 @@ class MercadoPagoTransportTests {
 		try {
 			assertThatThrownBy(client(Duration.ofMillis(500))::getPaymentMethods)
 					.isInstanceOf(IllegalStateException.class)
-					.hasMessageContaining("Se agotó el tiempo de espera")
+					.hasMessageContaining("Timed out")
 					.hasNoCause();
 		}
 		finally {

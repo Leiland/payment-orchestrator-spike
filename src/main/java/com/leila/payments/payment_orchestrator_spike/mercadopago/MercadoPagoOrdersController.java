@@ -82,7 +82,7 @@ final class InvalidOrderRequestException extends RuntimeException {
 	private final String code;
 
 	InvalidOrderRequestException(String code) {
-		super("La solicitud contiene datos inválidos.");
+		super("The request contains invalid data.");
 		this.code = code;
 	}
 

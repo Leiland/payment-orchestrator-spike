@@ -1,68 +1,68 @@
 # Payment Orchestrator — Technical Spike
 
-## Mercado Pago — Validación de conectividad
+## Mercado Pago connectivity check
 
-- Fecha: 15/12/2026.
+- Date: 2026-12-15.
 - Endpoint: `GET /v1/payment_methods`.
-- Autenticación: Bearer Token de prueba.
-- Resultado: HTTP 200 OK.
-- Medios de pago recuperados: 16.
-- Tiempo de consulta y procesamiento: 1168 ms.
-- Pruebas automatizadas previas: 15 aprobadas.
-- No se realizaron cobros.
+- Authentication: test Bearer token.
+- Result: HTTP 200 OK.
+- Payment methods retrieved: 16.
+- Request and processing time: 1168 ms.
+- Previous automated tests: 15 passed.
+- No charges were made.
 
-**Conclusión:** conectividad, autenticación y deserialización de la respuesta validadas satisfactoriamente. Queda pendiente comprobar el procesamiento de pagos de prueba.
+**Conclusion:** connectivity, authentication, and response deserialization were validated successfully. Processing test payments remains to be verified.
 
-## Mercado Pago — Tokenización de tarjetas de prueba
+## Mercado Pago test card tokenization
 
-Desde la raíz del proyecto, serví la página con Java 25. El servidor escucha sólo en la interfaz local y tiene los registros de solicitudes desactivados.
+From the project root, the page was served with Java 25. The server listens only on the loopback interface and request logging is disabled.
 
 ```powershell
 jwebserver -b 127.0.0.1 -p 8000 -d (Resolve-Path 'src/main/resources/static').Path -o none
 ```
 
-1. Abrí `http://127.0.0.1:8000/card-token.html`. Se requiere conexión a Internet para cargar el SDK y tokenizar.
-2. En **Integraciones**, seleccioná tu aplicación y el entorno **Prueba**. Copiá la **Public Key** desde **Credenciales** e ingresala en la página. El Access Token queda fuera de este flujo.
-3. Completá el Brick con una de las [tarjetas oficiales de prueba](https://www.mercadopago.com.ar/developers/es/docs/checkout-api-orders/integration-test/cards), los datos ficticios del titular publicados allí y un correo ficticio con formato válido, como `pagador@example.com`. El monto de ARS 100 configura el formulario.
-4. Pulsá **Crear pago de prueba** únicamente cuando se autorice la prueba manual. El backend recibirá el CardToken y los datos mínimos del Brick.
-5. No abras cuerpos de requests ni exportes un HAR: contienen datos que deben tratarse como sensibles.
+1. Open `http://127.0.0.1:8000/card-token.html`. Internet access is required to load the SDK and tokenize the card.
+2. Under **Integrations**, select your application and the **Test** environment. Copy the **Public Key** from **Credentials** and enter it on the page. The Access Token is not used in this flow.
+3. Complete the Brick using an [official test card](https://www.mercadopago.com.ar/developers/es/docs/checkout-api-orders/integration-test/cards), the fictional cardholder details listed there, and a fictional valid-format email such as `pagador@example.com`. The ARS 100 amount configures the form.
+4. Select **Create test payment** only when a manual test is authorized. The backend will receive the CardToken and the minimum data from the Brick.
+5. Do not open request bodies or export a HAR file; they contain data that must be treated as sensitive.
 
-Detené el servidor con `Ctrl+C`.
+Stop the server with `Ctrl+C`.
 
-## Mercado Pago — Checkout API con Orders
+## Mercado Pago Checkout API with Orders
 
-El proyecto conecta `card-token.html` con `POST /api/mercado-pago/orders`. El backend transforma los datos del Card Payment Brick en una solicitud a `POST /v1/orders` con procesamiento automático.
+The project connects `card-token.html` to `POST /api/mercado-pago/orders`. The backend maps Card Payment Brick data to a `POST /v1/orders` request in automatic processing mode.
 
-### Ejecución local futura
+### Local run
 
-Este flujo sólo debe iniciarse con credenciales y tarjetas oficiales de prueba:
+Start this flow only with test credentials and official test cards:
 
 ```powershell
-$env:MERCADO_PAGO_ACCESS_TOKEN = '<ACCESS_TOKEN_DE_PRUEBA>'
+$env:MERCADO_PAGO_ACCESS_TOKEN = '<TEST_ACCESS_TOKEN>'
 .\mvnw.cmd spring-boot:run '-Dspring-boot.run.profiles=mercado-pago-orders'
 ```
 
-El perfil `mercado-pago-orders` restringe el servidor a `127.0.0.1`. La página queda disponible en `http://127.0.0.1:8080/card-token.html`. El perfil `mercado-pago-connectivity-check` continúa separado, no inicia un servidor web y mantiene la comprobación anterior.
+The `mercado-pago-orders` profile binds the server to `127.0.0.1`. The page is available at `http://127.0.0.1:8080/card-token.html`. The separate `mercado-pago-connectivity-check` profile starts no web server and preserves the earlier connectivity check.
 
-El navegador genera un UUID v4 y conserva en memoria el body serializado. El backend usa ese UUID como `X-Idempotency-Key` y deriva `external_reference` como `spike_<UUID>`. Después de cualquier respuesta o pérdida de conexión, el botón **Repetir exactamente esta solicitud** vuelve a enviar el mismo body y la misma clave. Recargar la página descarta ambos junto con el CardToken.
+The browser creates a UUID v4 and keeps the serialized body in memory. The backend uses that UUID as `X-Idempotency-Key` and derives `external_reference` as `spike_<UUID>`. After any response or connection loss, **Repeat this exact request** sends the same body and key again. Reloading the page clears both along with the CardToken.
 
-### Interpretación del resultado
+### Interpreting results
 
-- `orderCreation=CREATED` confirma la creación de la order, pero no implica que el pago esté aprobado.
-- `paymentApproval=APPROVED` sólo se informa para una transacción con `status=processed` y `status_detail=accredited`.
-- `paymentApproval=NOT_CONFIRMED` conserva los estados recibidos sin presentarlos como aprobación.
-- `orderCreation=UNKNOWN` o `paymentApproval=UNKNOWN` indica que no fue posible determinar el resultado. No debe interpretarse como rechazo; se debe repetir manualmente la misma solicitud y no generar otra clave.
-- Un HTTP 402 puede incluir una order creada y una transacción fallida. El backend conserva IDs, estados, detalles y códigos de error seguros, sin devolver tokens, datos personales ni el cuerpo original.
+- `orderCreation=CREATED` confirms that the order was created; it does not mean the payment was approved.
+- `paymentApproval=APPROVED` is reported only when the transaction has `status=processed` and `status_detail=accredited`.
+- `paymentApproval=NOT_CONFIRMED` preserves the returned states without presenting them as an approval.
+- `orderCreation=UNKNOWN` or `paymentApproval=UNKNOWN` means the result could not be determined. It must not be treated as a rejection; manually repeat the same request with the same key.
+- HTTP 402 may include a created order and a failed transaction. The backend preserves available IDs, statuses, details, and safe error codes without returning tokens, personal data, or the original response body.
 
-No existen reintentos automáticos, almacenamiento, webhooks, fallback ni llamadas de consulta posteriores.
+There are no automatic retries, storage, webhooks, fallback providers, or follow-up queries.
 
-### Pruebas automatizadas
+### Automated tests
 
-Fecha: 16/12/2026.
+Last recorded run: 2026-12-18.
 
-- Resultado: 24 pruebas aprobadas, 0 fallos, 0 errores y 0 omitidas.
-- Las integraciones HTTP utilizaron `MockRestServiceServer` o servidores locales; no se contactó a Mercado Pago y no se realizó ningún pago.
-- `mvnw.cmd test` no pudo iniciar Maven por un error PowerShell preexistente del launcher (`Target[0]` nulo). No se modificó Maven Wrapper.
-- Para verificar el código se ejecutó Maven 3.10.2 desde la distribución ya descargada y administrada por ese mismo Wrapper, usando el repositorio local existente.
+- 25 tests passed, 0 failures, 0 errors, and 0 skipped.
+- HTTP integrations used `MockRestServiceServer` or local servers; Mercado Pago was not contacted and no payment was made.
+- `mvnw.cmd test` could not start Maven because of an existing PowerShell launcher error (`Target[0]` is null). The Maven Wrapper was not changed.
+- Verification was run with Maven 3.10.2 from the distribution already downloaded by the Wrapper, using the existing local repository.
 
-Documentación oficial: [Card Payment Brick con Orders](https://www.mercadopago.com.ar/developers/es/docs/checkout-api-orders/payment-integration/websites/cards) y [creación de orders](https://www.mercadopago.com.ar/developers/es/reference/online-payments/checkout-api/create-order/post).
+Official documentation: [Card Payment Brick with Orders](https://www.mercadopago.com.ar/developers/es/docs/checkout-api-orders/payment-integration/websites/cards) and [Create an order](https://www.mercadopago.com.ar/developers/es/reference/online-payments/checkout-api/create-order/post).

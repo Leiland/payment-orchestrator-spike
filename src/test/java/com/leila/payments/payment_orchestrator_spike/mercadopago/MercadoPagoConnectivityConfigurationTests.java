@@ -27,13 +27,13 @@ class MercadoPagoConnectivityConfigurationTests {
 		context(Map.of(), true).run(application -> {
 			assertThat(application).hasFailed();
 			assertThat(application.getStartupFailure())
-					.hasRootCauseMessage("Falta la variable MERCADO_PAGO_ACCESS_TOKEN con el Access Token de prueba.");
+				.hasRootCauseMessage("The MERCADO_PAGO_ACCESS_TOKEN environment variable with a test Access Token is required.");
 		});
 	}
 
 	@Test
 	void activeProfileCreatesClientAndRunnerWithTestToken() {
-		// ApplicationContextRunner refresca el contexto sin ejecutar ApplicationRunner.
+		// ApplicationContextRunner refreshes the context without executing ApplicationRunner.
 		context(Map.of("MERCADO_PAGO_ACCESS_TOKEN", "fake-test-token"), true).run(application -> {
 			assertThat(application).hasSingleBean(MercadoPagoClient.class);
 			assertThat(application).hasBean("mercadoPagoConnectivityCheck");
@@ -45,9 +45,9 @@ class MercadoPagoConnectivityConfigurationTests {
 	@Test
 	void rejectsBlankTokenAndInvalidHeaderCharacters() {
 		assertThatThrownBy(() -> new MercadoPagoProperties(" "))
-				.hasMessageContaining("Falta la variable MERCADO_PAGO_ACCESS_TOKEN");
+				.hasMessageContaining("MERCADO_PAGO_ACCESS_TOKEN environment variable");
 		assertThatThrownBy(() -> new MercadoPagoProperties("fake-test-token\r\n"))
-				.hasMessageContaining("formato Bearer inválido")
+				.hasMessageContaining("invalid Bearer format")
 				.hasMessageNotContaining("fake-test-token");
 	}
 

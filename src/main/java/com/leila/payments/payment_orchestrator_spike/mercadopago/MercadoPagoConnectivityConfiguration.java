@@ -25,7 +25,7 @@ class MercadoPagoConnectivityConfiguration {
 			long startedAt = System.nanoTime();
 			int count = client.getPaymentMethods().size();
 			long elapsedMs = Duration.ofNanos(System.nanoTime() - startedAt).toMillis();
-			log.info("Mercado Pago aceptó la consulta (HTTP 200). Medios de pago: {}. Tiempo: {} ms.", count, elapsedMs);
+			log.info("Mercado Pago accepted the query (HTTP 200). Payment methods: {}. Elapsed time: {} ms.", count, elapsedMs);
 		};
 	}
 

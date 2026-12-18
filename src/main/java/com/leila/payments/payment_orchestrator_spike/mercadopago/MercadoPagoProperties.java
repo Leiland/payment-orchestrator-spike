@@ -4,10 +4,10 @@ record MercadoPagoProperties(String accessToken) {
 
 	MercadoPagoProperties {
 		if (accessToken == null || accessToken.isBlank()) {
-			throw new IllegalArgumentException("Falta la variable MERCADO_PAGO_ACCESS_TOKEN con el Access Token de prueba.");
+			throw new IllegalArgumentException("The MERCADO_PAGO_ACCESS_TOKEN environment variable with a test Access Token is required.");
 		}
 		if (!accessToken.matches("[A-Za-z0-9._~+/-]+=*")) {
-			throw new IllegalArgumentException("MERCADO_PAGO_ACCESS_TOKEN tiene un formato Bearer inválido.");
+			throw new IllegalArgumentException("MERCADO_PAGO_ACCESS_TOKEN has an invalid Bearer format.");
 		}
 	}
 

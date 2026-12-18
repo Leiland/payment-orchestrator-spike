@@ -46,8 +46,8 @@ final class MercadoPagoClient {
 					.retrieve()
 					.onStatus(status -> status.value() != 200, (request, response) -> {
 						int status = response.getStatusCode().value();
-						String detail = status == 401 ? "credencial rechazada" : "respuesta inesperada";
-						throw new IllegalStateException("Mercado Pago devolvió HTTP " + status + " (" + detail + ").");
+						String detail = status == 401 ? "credential rejected" : "unexpected response";
+						throw new IllegalStateException("Mercado Pago returned HTTP " + status + " (" + detail + ").");
 					})
 					.body(PAYMENT_METHODS);
 		}
@@ -55,7 +55,7 @@ final class MercadoPagoClient {
 			throw new IllegalStateException(safeFailureMessage(ex));
 		}
 		if (methods == null) {
-			throw new IllegalStateException("Mercado Pago devolvió una respuesta sin lista de medios de pago.");
+			throw new IllegalStateException("Mercado Pago returned a response without a payment methods list.");
 		}
 		return methods;
 	}
@@ -165,11 +165,11 @@ final class MercadoPagoClient {
 
 	private static String safeFailureMessage(RestClientException ex) {
 		if (isTimeout(ex)) {
-			return "Se agotó el tiempo de espera al consultar Mercado Pago.";
+			return "Timed out while querying Mercado Pago.";
 		}
 		return ex instanceof ResourceAccessException
-				? "No se pudo establecer o completar la conexión con Mercado Pago."
-				: "No se pudo leer la respuesta de Mercado Pago como una lista de medios de pago.";
+				? "Could not establish or complete the connection to Mercado Pago."
+				: "Could not read Mercado Pago's response as a payment methods list.";
 	}
 
 	private record MercadoPagoOrderRequest(String type, String processing_mode, String external_reference,
